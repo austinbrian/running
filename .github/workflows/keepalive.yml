@@ -1,0 +1,39 @@
+name: Keep Schedules Alive
+
+# GitHub disables every scheduled workflow in a public repo after 60 days with
+# no repository activity. A finished dashboard goes that long without a commit
+# routinely, and the Strava syncs then stop silently — that happened on
+# 2026-11-27 (#1). Re-enabling via the API is not documented to reset the
+# timer; a commit is. So: once a week, if main has been quiet for 45 days,
+# push an empty commit. Weekly checks against a 45-day threshold leave two
+# weeks of slack before day 60, enough to survive a dropped scheduled run.
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Commit if the repo has gone quiet
+        env:
+          THRESHOLD_DAYS: 45
+        run: |
+          last=$(git log -1 --format=%ct)
+          age=$(( ($(date +%s) - last) / 86400 ))
+          echo "Last commit was $age days ago (threshold $THRESHOLD_DAYS)."
+          if [ "$age" -lt "$THRESHOLD_DAYS" ]; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --allow-empty -m "Keep scheduled syncs alive" \
+            -m "No commits for $age days. GitHub disables scheduled workflows in public repos after 60. See #1."
+          git push
